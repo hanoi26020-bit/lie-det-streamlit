@@ -1,0 +1,148 @@
+
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+
+# 1. 페이지 설정 (웹 브라우저 탭에 표시될 내용)
+st.set_page_config(
+    page_title="학생 생활 패턴 분석 대시보드",
+    page_icon="📊",
+    layout="wide"
+)
+
+# 2. 제목 및 설명
+st.title("📊 학생 생활 패턴 데이터 대시보드")
+st.markdown("학생들의 수면 시간, 스마트폰 사용, 아침 식사 여부가 피로도와 집중도에 미치는 영향을 분석합니다.")
+st.markdown("---")
+
+# 3. 데이터 불러오기 함수 (캐싱 처리로 속도 최적화)
+@st.cache_data
+def load_data():
+    # 깃허브 리포지토리에 함께 올릴 CSV 파일명을 정확히 입력합니다.
+    df = pd.read_csv("student_life_rows.csv")
+    return df
+
+try:
+    df = load_data()
+except Exception as e:
+    st.error(f"데이터 파일을 불러오지 못했습니다. 'student_life_rows.csv' 파일이 같은 폴더에 있는지 확인해주세요. 에러: {e}")
+    st.stop()
+
+# 4. 사이드바 필터 설정
+st.sidebar.header("🔍 데이터 필터")
+
+# 학급(반) 선택 필터
+all_classes = ["전체 학급"] + sorted(df["grade_class"].unique().tolist())
+selected_class = st.sidebar.selectbox("학급(반) 선택", all_classes)
+
+# 아침 식사 여부 필터
+breakfast_options = ["전체", "YES", "NO"]
+selected_breakfast = st.sidebar.radio("아침 식사 여부", breakfast_options)
+
+# 데이터 필터링 적용
+filtered_df = df.copy()
+
+if selected_class != "전체 학급":
+    filtered_df = filtered_df[filtered_df["grade_class"] == selected_class]
+
+if selected_breakfast != "전체":
+    filtered_df = filtered_df[filtered_df["breakfast"] == selected_breakfast]
+
+
+# 5. 상단 주요 지표 (Metrics)
+st.subheader("📌 주요 요약 지표")
+col1, col2, col3, col4 = st.columns(4)
+
+with col1:
+    st.metric(label="분석된 학생 수", value=f"{len(filtered_df)} 명")
+with col2:
+    st.metric(label="평균 수면 시간", value=f"{filtered_df['sleep_hours'].mean():.1f} 시간")
+with col3:
+    st.metric(label="평균 스마트폰 사용", value=f"{filtered_df['phone_hours'].mean():.1f} 시간")
+with col4:
+    st.metric(label="평균 통학 시간", value=f"{filtered_df['commute_minutes'].mean():.1f} 분")
+
+st.markdown("---")
+
+
+# 6. 시각화 섹션 (첫 번째 줄: 두 개의 차트 배치)
+col_left, col_right = st.columns(2)
+
+with col_left:
+    st.subheader("💤 수면 시간과 피로도의 상관관계")
+    # 수면시간 vs 피로도 산점도 (점 크기는 집중도)
+    fig1 = px.scatter(
+        filtered_df, 
+        x="sleep_hours", 
+        y="tired_score", 
+        size="focus_score", 
+        color="breakfast",
+        hover_data=["student_id", "grade_class"],
+        labels={
+            "sleep_hours": "수면 시간 (시간)", 
+            "tired_score": "피로도 점수 (높을수록 피곤)",
+            "breakfast": "아침 식사 여부",
+            "focus_score": "집중도 점수"
+        },
+        title="수면 시간에 따른 피로도 (원의 크기 = 집중도 점수)"
+    )
+    fig1.update_layout(xaxis_range=[df["sleep_hours"].min()-0.5, df["sleep_hours"].max()+0.5])
+    st.plotly_chart(fig1, use_container_width=True)
+
+with col_right:
+    st.subheader("🥞 아침 식사와 학습 집중도")
+    # 아침식사 여부별 평균 집중도 계산
+    breakfast_focus = filtered_df.groupby("breakfast")["focus_score"].mean().reset_index()
+    fig2 = px.bar(
+        breakfast_focus, 
+        x="breakfast", 
+        y="focus_score", 
+        color="breakfast",
+        color_discrete_map={"YES": "#2ca02c", "NO": "#d62728"},
+        labels={"breakfast": "아침 식사 여부", "focus_score": "평균 집중도 점수"},
+        title="아침 식사 여부에 따른 평균 집중도 점수 비교"
+    )
+    fig2.update_yaxes(range=[0, 5]) # 점수 범위 고정
+    st.plotly_chart(fig2, use_container_width=True)
+
+st.markdown("---")
+
+
+# 7. 시각화 섹션 (두 번째 줄: 과목 선호도 및 스마트폰 사용량)
+col_bottom_1, col_bottom_2 = st.columns([1, 1])
+
+with col_bottom_1:
+    st.subheader("📚 인기 과목 선호도")
+    # 가장 좋아하는 과목 비율 파이 차트
+    subject_counts = filtered_df["favorite_subject"].value_counts().reset_index()
+    fig3 = px.pie(
+        subject_counts, 
+        values="count", 
+        names="favorite_subject", 
+        title="학생들이 가장 좋아하는 과목 비율",
+        hole=0.3 # 도넛 차트 형태
+    )
+    st.plotly_chart(fig3, use_container_width=True)
+
+with col_bottom_2:
+    st.subheader("📱 스마트폰 사용 시간 분포")
+    # 스마트폰 사용 시간 히스토그램
+    fig4 = px.histogram(
+        filtered_df,
+        x="phone_hours",
+        nbins=10,
+        labels={"phone_hours": "스마트폰 사용 시간 (시간)"},
+        title="학생들의 스마트폰 사용 시간 분포",
+        color_discrete_sequence=["#1f77b4"]
+    )
+    fig4.update_layout(yaxis_title="학생 수")
+    st.plotly_chart(fig4, use_container_width=True)
+
+st.markdown("---")
+
+
+# 8. 하단 데이터 테이블 조회
+st.subheader("📋 학생별 상세 데이터")
+show_data = st.checkbox("전체 데이터 보기")
+if show_data:
+    st.dataframe(filtered_df, use_container_width=True)
